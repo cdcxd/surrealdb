@@ -61,7 +61,7 @@ match = '''string::contains($result, "KeyRangeScan [ctx: Db] [table: k, key: s =
 error = false
 
 [[test.results]]
-match = '''string::contains($result, "TableScan [ctx: Db] [table: k, direction: Forward]") AND !string::contains($result, "KeyRangeScan")'''
+match = '''string::contains($result, "TableScan [ctx: Db] [table: k, direction: Forward, predicate: s != 'a' AND i NOTINSIDE [0, 2] AND v = NONE, pre_decode_filter: yes]") AND !string::contains($result, "KeyRangeScan")'''
 error = false
 
 [[test.results]]

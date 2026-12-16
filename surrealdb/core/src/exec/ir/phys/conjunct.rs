@@ -16,10 +16,10 @@
 //!
 //! The total forms are literals, parameters, constants, the row's fields and its record id, array
 //! and set constructors, a literal record id, the comparison, containment and boolean operators,
-//! `NOT`, the lazy boolean operators, and a one-argument call of a builtin type test
-//! (`type::is_*`). Every other op is not total: a field access may fetch a record, a computed read
-//! may run a definition, a call of any other function or a method may raise, and a statement may do
-//! anything.
+//! `NOT`, the lazy boolean operators, an index by a literal number, and a one-argument call of a
+//! builtin type test (`type::is_*`). Every other op is not total: a field access may fetch a
+//! record, a computed read may run a definition, a call of any other function or a method may
+//! raise, and a statement may do anything.
 //!
 //! A chain is rebuilt with [`rebuild_lazy_and_chain`]: the first conjunct is evaluated before the
 //! chain and each later one only for a row the conjuncts before it keep, so a conjunct that moves
@@ -145,6 +145,13 @@ fn is_type_test(name: &str) -> bool {
 	name.strip_prefix("type::is_").is_some_and(|kind| !kind.is_empty())
 }
 
+/// Whether `value` is a literal number.
+fn is_literal_number(ir: &Ir, value: ValueId) -> bool {
+	def_op(ir, value).and_then(|op| ir.op(op)).is_some_and(|data| {
+		matches!(&data.kind, OpKind::Expr(ExprOp::Literal(held)) if matches!(**held, Value::Number(_)))
+	})
+}
+
 /// Whether binary operator `op` answers for any pair of values without raising: equality,
 /// ordering, containment and the boolean connectives.
 fn total_operator(op: &BinaryOperator) -> bool {
@@ -234,6 +241,10 @@ fn classify(ir: &Ir, data: &OpData) -> (bool, CostClass) {
 		ExprOp::Binary {
 			op,
 		} => (total_operator(op), CostClass::Field),
+		ExprOp::Index => (
+			data.operands.get(1).is_some_and(|index| is_literal_number(ir, *index)),
+			CostClass::Field,
+		),
 		ExprOp::Prefix(op) => (matches!(**op, PrefixOperator::Not), CostClass::Field),
 		ExprOp::Call(function) => match &function.function {
 			Function::Normal(name) => {
@@ -269,7 +280,6 @@ fn classify(ir: &Ir, data: &OpData) -> (bool, CostClass) {
 		| ExprOp::Deref {
 			..
 		}
-		| ExprOp::Index
 		| ExprOp::First
 		| ExprOp::Last
 		| ExprOp::Each
@@ -998,5 +1008,48 @@ mod tests {
 			&[field_a],
 		);
 		assert!(!judge(&ir, convert_a).total);
+	}
+
+	/// `id[0] = 1` is total; an index by anything but a literal number may raise.
+	#[test]
+	fn judge_takes_an_index_by_a_literal_number_as_total() {
+		let (mut ir, block, row) = make_where_ir();
+		let at = InsertPoint::End(block);
+		let field = |ir: &mut Ir, name: &str| {
+			emit(
+				ir,
+				at,
+				ExprOp::Field {
+					name: name.into(),
+				},
+				&[row],
+			)
+		};
+		let id = field(&mut ir, "id");
+		let zero = emit(&mut ir, at, ExprOp::Literal(Box::new(Value::from(0i64))), &[]);
+		let component = emit(&mut ir, at, ExprOp::Index, &[id, zero]);
+		let eq = emit(
+			&mut ir,
+			at,
+			ExprOp::Binary {
+				op: BinaryOperator::Equal,
+			},
+			&[component, zero],
+		);
+		assert!(judge(&ir, eq).total);
+
+		let b = field(&mut ir, "b");
+		let by_field = emit(&mut ir, at, ExprOp::Index, &[id, b]);
+		assert!(!judge(&ir, by_field).total);
+		let range = emit(
+			&mut ir,
+			at,
+			ExprOp::Postfix {
+				op: LogicalPostfixOperator::Range,
+			},
+			&[zero],
+		);
+		let by_range = emit(&mut ir, at, ExprOp::Index, &[id, range]);
+		assert!(!judge(&ir, by_range).total);
 	}
 }

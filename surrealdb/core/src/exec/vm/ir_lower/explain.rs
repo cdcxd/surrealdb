@@ -2547,10 +2547,13 @@ impl<'a> TreeWalk<'a> {
 		let [predicate] = data.regions.as_slice() else {
 			return Err(invariant("a prefiltered scan's filter holds other than one region"));
 		};
-		self.prefilter = Some(self.predicate(*predicate)?.0);
+		let (text, memberships) = self.predicate(*predicate)?;
+		self.prefilter = Some(text);
 		let node = scan(self);
 		self.prefilter = None;
-		node
+		let mut node = node?;
+		node.children.extend(memberships);
+		Ok(node)
 	}
 
 	/// The node of the relational op `op` over the node `child`.

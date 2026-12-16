@@ -10,9 +10,11 @@ reason = """
 	A scan of a table whose record ids name their components judges a stored
 	field's comparison from each record's stored bytes before decoding it
 	(`pre_decode_filter: yes`), as any scan does. A component is not in the
-	stored bytes: it is read from the record id, so a predicate that reads one
-	is never judged from them, and the key range reads the component instead.
-	Either way the rows are those the predicate admits.
+	stored bytes: it is read from the record id, so a conjunct that reads one
+	is never judged from them. The key range reads the component instead, and
+	the stored field's conjunct beside it is still judged from the bytes of
+	each record the range reads. A predicate of components alone has nothing
+	to judge there. Either way the rows are those the predicate admits.
 """
 
 [[test.results]]
@@ -23,7 +25,7 @@ error = false
 value = "[51, 52, 53, 54, 55, 56, 57, 58, 59]"
 
 [[test.results]]
-match = '''string::contains($result, "KeyRangeScan") AND !string::contains($result, "pre_decode_filter")'''
+match = '''string::contains($result, "KeyRangeScan [ctx: Db] [table: reading, key: city = 'London', direction: Forward, residual: yes, predicate: city = 'London' AND temp > 50, pre_decode_filter: yes]")'''
 error = false
 
 [[test.results]]
@@ -31,6 +33,13 @@ value = "[51, 54, 57]"
 
 [[test.results]]
 value = "[56, 59]"
+
+[[test.results]]
+value = "true"
+
+[[test.results]]
+match = '''string::contains($result, "KeyRangeScan") AND !string::contains($result, "pre_decode_filter")'''
+error = false
 
 [[test.results]]
 value = "true"
@@ -42,3 +51,5 @@ EXPLAIN SELECT VALUE temp FROM reading WHERE city = 'London' AND temp > 50;
 SELECT VALUE temp FROM reading WHERE city = 'London' AND temp > 50 ORDER BY temp;
 SELECT VALUE temp FROM reading WHERE city = 'Rome' AND temp >= 56 ORDER BY temp;
 RETURN (SELECT VALUE temp FROM reading WHERE city = 'Rome' AND temp >= 56 ORDER BY temp) == (SELECT VALUE temp FROM reading WITH NOINDEX WHERE city = 'Rome' AND temp >= 56 ORDER BY temp);
+EXPLAIN SELECT VALUE temp FROM reading WHERE city = 'Paris' AND time >= d'2024-01-01T00:00:10Z';
+RETURN (SELECT VALUE temp FROM reading WHERE city = 'Paris' AND time >= d'2024-01-01T00:00:10Z' ORDER BY temp) == (SELECT VALUE temp FROM reading WITH NOINDEX WHERE city = 'Paris' AND time >= d'2024-01-01T00:00:10Z' ORDER BY temp);

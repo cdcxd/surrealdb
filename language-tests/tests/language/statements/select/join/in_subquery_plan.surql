@@ -49,8 +49,7 @@ value = '''
 [[test.results]]
 value = '''
 "ProjectValue [ctx: Db] [expr: id]
-    Filter [ctx: Db] [predicate: name != 'p1' AND team NOT INSIDE (subquery)]
-        TableScan [ctx: Db] [table: person, direction: Forward]
+    TableScan [ctx: Db] [table: person, direction: Forward, predicate: name != 'p1' AND team NOT INSIDE (subquery), pre_decode_filter: yes]
         Subquery [ctx: Db] [strategy: once]
             ProjectValue [ctx: Db] [expr: id]
                 TableScan [ctx: Db] [table: team, direction: Forward]

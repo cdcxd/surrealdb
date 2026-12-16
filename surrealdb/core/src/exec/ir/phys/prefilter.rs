@@ -21,9 +21,10 @@
 //!   `COMPUTED` or has a select permission: every other field the caller sees as it is stored. The
 //!   write's stages still judge every record the shape keeps; a record it refuses is one the
 //!   `WHERE` skips.
-//! - The filter's predicate is a conjunction, disjunction or negation of comparisons of a stored
-//!   field path with a literal. A path through a dereference, an index, a method or a computed
-//!   field is not stored, and a path that opens with `id` is not in the stored bytes either.
+//! - A conjunct of the filter's predicate, written before any conjunct that may raise, is a
+//!   conjunction, disjunction or negation of comparisons of a stored field path with a literal. A
+//!   path through a dereference, an index, a method or a computed field is not stored, and a path
+//!   that opens with `id` is not in the stored bytes either.
 //! - The shape reads no component of a record id that the table's key structure names: such a
 //!   component is derived from the id and never stored in the record body.
 //!
@@ -47,7 +48,7 @@ use std::sync::Arc;
 use super::access::ReadVersion;
 use super::conjunct::{self, def_op, strip_truthy};
 use super::ops::PhysOp;
-use crate::catalog::{FieldDefinition, Permission};
+use crate::catalog::{FieldDefinition, KeyStructure, Permission};
 use crate::exec::ir::core::facts::FactCache;
 use crate::exec::ir::core::ir::{Ir, Walk, WalkOrder};
 use crate::exec::ir::core::rewriter::Rewriter;
@@ -60,6 +61,7 @@ use crate::exec::ir::iface::ids::{OpId, RegionId, ValueId};
 use crate::exec::ir::iface::region_kind::{ClauseRole, RegionKind};
 use crate::exec::ir::logical::ops::{GateClause, LoopKind};
 use crate::exec::ir::op_kind::OpKind;
+use crate::exec::ir::passes::rehome::and_chain;
 use crate::exec::object_extract::PathSegment;
 use crate::exec::pre_decode_filter::PreDecodeShape;
 use crate::expr::{BinaryOperator, Kind, Part, PrefixOperator};
@@ -142,26 +144,24 @@ fn prefilter_of(ir: &Ir, cx: &PhysCx<'_>, scan: OpId) -> Option<PreDecodeShape> 
 		}
 		OpKind::Phys(_) | OpKind::Expr(_) | OpKind::Logical(_) => return None,
 	};
+	let key = key.as_deref();
 	let shape = match predicate_region(ir, scan) {
 		Some((filter, row)) => {
 			let site = conjunct::site(ir, filter)?;
 			if site.once {
 				return None;
 			}
-			shape_of(ir, row, site.root)?
+			conjunction_shape(ir, row, site.root, key)?
 		}
 		None => {
 			let (row, root) = write_condition(ir, scan)?;
-			let shape = shape_of(ir, row, root)?;
+			let shape = conjunction_shape(ir, row, strip_truthy(ir, root), key)?;
 			if !catalogued || !reads_stored_fields(&shape, &fields) {
 				return None;
 			}
 			shape
 		}
 	};
-	if key.as_deref().is_some_and(|key| shape.reads_key_component(key)) {
-		return None;
-	}
 	Some(if refuses_most(&shape, false, &fields) {
 		PreDecodeShape::Selective(Box::new(shape))
 	} else {
@@ -510,6 +510,48 @@ fn reads_stored_fields(shape: &PreDecodeShape, fields: &[FieldDefinition]) -> bo
 			})
 		}
 	}
+}
+
+/// The conjunction of the shapes of the conjuncts of `root`, read from a row `row`, that read no
+/// component of the key structure `key`; `None` where there are none.
+///
+/// `AND` evaluates its conjuncts left to right and stops at the first falsy one, so a shape must
+/// not refuse a record before a conjunct that may raise is evaluated for it: the walk stops at
+/// the first conjunct left out that is not total, and a later conjunct computed outside the chain
+/// that is not total, evaluated for every record, leaves no shape.
+fn conjunction_shape(
+	ir: &Ir,
+	row: ValueId,
+	root: ValueId,
+	key: Option<&KeyStructure>,
+) -> Option<PreDecodeShape> {
+	let conjuncts = and_chain(ir, root);
+	let block = |value: ValueId| def_op(ir, value).and_then(|op| ir.op(op)).map(|data| data.parent);
+	let eager = block(root);
+	if conjuncts.iter().skip(1).any(|c| block(*c) == eager && !conjunct::judge(ir, *c).total) {
+		return None;
+	}
+	let mut parts = Vec::new();
+	for conjunct in conjuncts {
+		match shape_of(ir, row, conjunct) {
+			Some(shape) if !key.is_some_and(|key| shape.reads_key_component(key)) => {
+				parts.push(shape);
+			}
+			Some(_) | None if conjunct::judge(ir, conjunct).total => {}
+			Some(_) | None => break,
+		}
+	}
+	match parts.len() {
+		0 => None,
+		1 => parts.pop(),
+		_ => Some(PreDecodeShape::And(parts)),
+	}
+}
+
+/// Whether the whole predicate of the filter `filter`, read from a row `row`, has a shape.
+pub(super) fn shapes_whole_predicate(ir: &Ir, filter: OpId, row: ValueId) -> bool {
+	conjunct::site(ir, filter)
+		.is_some_and(|site| !site.once && shape_of(ir, row, site.root).is_some())
 }
 
 /// The shape of the predicate `value`, read from a row `row`: a conjunction, a disjunction or a

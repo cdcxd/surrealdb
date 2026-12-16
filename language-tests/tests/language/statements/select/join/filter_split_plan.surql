@@ -52,8 +52,7 @@ value = '''
 [[test.results]]
 value = '''
 'ProjectValue [ctx: Db] [expr: id]
-    Filter [ctx: Db] [predicate: age > 3 AND team INSIDE (subquery)]
-        TableScan [ctx: Db] [table: person, direction: Forward]
+    TableScan [ctx: Db] [table: person, direction: Forward, predicate: age > 3 AND team INSIDE (subquery), pre_decode_filter: yes]
         Subquery [ctx: Db] [strategy: once]
             ProjectValue [ctx: Db] [expr: id]
                 TableScan [ctx: Db] [table: team, direction: Forward, predicate: active = true, pre_decode_filter: yes]
@@ -62,8 +61,7 @@ value = '''
 [[test.results]]
 value = '''
 'ProjectValue [ctx: Db] [expr: id]
-    Filter [ctx: Db] [predicate: age > 3 AND string::len($this.name) > 1 AND team INSIDE (subquery)]
-        TableScan [ctx: Db] [table: person, direction: Forward]
+    TableScan [ctx: Db] [table: person, direction: Forward, predicate: age > 3 AND string::len($this.name) > 1 AND team INSIDE (subquery), pre_decode_filter: yes]
         Subquery [ctx: Db] [strategy: once]
             ProjectValue [ctx: Db] [expr: id]
                 TableScan [ctx: Db] [table: team, direction: Forward, predicate: active = true, pre_decode_filter: yes]

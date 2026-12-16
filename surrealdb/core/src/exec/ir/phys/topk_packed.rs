@@ -18,7 +18,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use super::ops::PhysOp;
-use super::prefilter::predicate_region;
+use super::prefilter::{predicate_region, shapes_whole_predicate};
 use super::rewrite::{beneath, keeps_scan};
 use crate::exec::ir::analysis::{effects, fallibility};
 use crate::exec::ir::core::facts::FactCache;
@@ -127,7 +127,10 @@ fn judges_whole_predicate(ir: &Ir, scan: OpId, filter: OpId) -> bool {
 		Some(OpKind::Phys(PhysOp::KeyRangeScan(attrs))) => attrs.prefilter.is_some(),
 		Some(_) | None => false,
 	};
-	if !stated || predicate_region(ir, scan).is_none_or(|(held, _)| held != filter) {
+	if !stated
+		|| !predicate_region(ir, scan)
+			.is_some_and(|(held, row)| held == filter && shapes_whole_predicate(ir, filter, row))
+	{
 		return false;
 	}
 	let mut steps_into_a_value = false;

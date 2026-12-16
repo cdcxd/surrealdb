@@ -76,8 +76,7 @@ Total rows: 2"'''
 [[test.results]]
 value = '''
 "SelectProject [ctx: Db] [projections: id] {rows: 2}
-    Filter [ctx: Db] [predicate: type = 'doc' AND (search_title @1@ 'hello' OR search_body @2@ 'hello')] {rows: 2}
-        TableScan [ctx: Db] [table: asset, direction: Forward] {rows: 2}
+    TableScan [ctx: Db] [table: asset, direction: Forward, predicate: type = 'doc' AND (search_title @1@ 'hello' OR search_body @2@ 'hello'), pre_decode_filter: yes] {rows: 2}
 
 Total rows: 2"'''
 

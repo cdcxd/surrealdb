@@ -32,8 +32,7 @@ value = "[{ id: item:4, n: 4, name: 'four' }]"
 [[test.results]]
 value = '''
 'SelectProject [ctx: Db] [projections: id]
-    Filter [ctx: Db] [predicate: n > 2 AND type::is_string(name)]
-        TableScan [ctx: Db] [table: item, direction: Forward]
+    TableScan [ctx: Db] [table: item, direction: Forward, predicate: n > 2 AND type::is_string(name), pre_decode_filter: yes]
 ''''
 
 [[test.results]]
@@ -42,8 +41,7 @@ value = "[{ id: item:3 }, { id: item:4 }]"
 [[test.results]]
 value = '''
 'SelectProject [ctx: Db] [projections: id]
-    Filter [ctx: Db] [predicate: n > 2 AND type::is_string(name)]
-        TableScan [ctx: Db] [table: item, direction: Forward]
+    TableScan [ctx: Db] [table: item, direction: Forward, predicate: n > 2 AND type::is_string(name), pre_decode_filter: yes]
 ''''
 
 [[test.results]]
