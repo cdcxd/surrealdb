@@ -516,9 +516,10 @@ fn reads_stored_fields(shape: &PreDecodeShape, fields: &[FieldDefinition]) -> bo
 /// component of the key structure `key`; `None` where there are none.
 ///
 /// `AND` evaluates its conjuncts left to right and stops at the first falsy one, so a shape must
-/// not refuse a record before a conjunct that may raise is evaluated for it: the walk stops at
-/// the first conjunct left out that is not total, and a later conjunct computed outside the chain
-/// that is not total, evaluated for every record, leaves no shape.
+/// not refuse a record before a conjunct that may raise is evaluated for it: the walk stops after
+/// a kept conjunct that reads through a path ([`reads_through`]) and at the first conjunct left
+/// out that is not total, and a later conjunct computed outside the chain that is not total,
+/// evaluated for every record, leaves no shape.
 fn conjunction_shape(
 	ir: &Ir,
 	row: ValueId,
@@ -535,7 +536,11 @@ fn conjunction_shape(
 	for conjunct in conjuncts {
 		match shape_of(ir, row, conjunct) {
 			Some(shape) if !key.is_some_and(|key| shape.reads_key_component(key)) => {
+				let last = reads_through(&shape);
 				parts.push(shape);
+				if last {
+					break;
+				}
 			}
 			Some(_) | None if conjunct::judge(ir, conjunct).total => {}
 			Some(_) | None => break,
@@ -558,7 +563,8 @@ pub(super) fn shapes_whole_predicate(ir: &Ir, filter: OpId, row: ValueId) -> boo
 /// negation of shapes, or a comparison of a stored path with a literal.
 ///
 /// The tree is the predicate's own: `a AND b AND c` is a conjunction of a conjunction and a leaf,
-/// as the left-nested `AND` is written.
+/// as the left-nested `AND` is written. An `AND` or `OR` whose left operand reads through a path
+/// has no shape: the right operand's shape could decide a record the left one raises for.
 fn shape_of(ir: &Ir, row: ValueId, value: ValueId) -> Option<PreDecodeShape> {
 	let data = ir.op(def_op(ir, strip_truthy(ir, value))?)?;
 	let OpKind::Expr(kind) = &data.kind else {
@@ -571,8 +577,12 @@ fn shape_of(ir: &Ir, row: ValueId, value: ValueId) -> Option<PreDecodeShape> {
 		[left],
 	) = (kind, data.operands.as_slice())
 	{
+		let left = shape_of(ir, row, *left)?;
+		if reads_through(&left) {
+			return None;
+		}
 		let right = lazy_yield(ir, data.regions.as_slice())?;
-		let parts = vec![shape_of(ir, row, *left)?, shape_of(ir, row, right)?];
+		let parts = vec![left, shape_of(ir, row, right)?];
 		Some(if matches!(op, ShortCircuitOp::And) {
 			PreDecodeShape::And(parts)
 		} else {
@@ -597,6 +607,20 @@ fn shape_of(ir: &Ir, row: ValueId, value: ValueId) -> Option<PreDecodeShape> {
 		leaf(ir, row, *left, *right, false, op).or_else(|| leaf(ir, row, *right, *left, true, op))
 	} else {
 		None
+	}
+}
+
+/// Whether the predicate of `shape` may raise: only a path of more than one field may step through
+/// a record link, whose record is read. The stored bytes hold no linked record, so the shape
+/// itself refuses no record whose path steps through one.
+fn reads_through(shape: &PreDecodeShape) -> bool {
+	match shape {
+		PreDecodeShape::And(parts) | PreDecodeShape::Or(parts) => parts.iter().any(reads_through),
+		PreDecodeShape::Not(inner) | PreDecodeShape::Selective(inner) => reads_through(inner),
+		PreDecodeShape::Leaf {
+			path,
+			..
+		} => path.len() > 1,
 	}
 }
 

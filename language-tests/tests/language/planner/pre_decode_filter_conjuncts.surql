@@ -13,7 +13,10 @@ reason = """
 	raises for the record a later conjunct refuses, over a table scan, over a
 	key-range scan and in an UPDATE's WHERE. A conjunct that cannot raise,
 	such as a comparison of two fields or of a record-id component, does not
-	stop the shape.
+	stop the shape. A path through a record link may raise too: the computed
+	field of the linked record still raises for the record a later conjunct,
+	or the right operand of a nested AND, refuses. A comparison with a range
+	does not stop the shape.
 """
 
 [[test.results]]
@@ -105,6 +108,36 @@ value = '''
 
 [[test.results]]
 error = "Could not cast into `int` using input `'x'`"
+
+[[test.results]]
+value = "NONE"
+
+[[test.results]]
+value = "[]"
+
+[[test.results]]
+value = "NONE"
+
+[[test.results]]
+value = "NONE"
+
+[[test.results]]
+value = "[]"
+
+[[test.results]]
+error = "Could not cast into `int` using input `'x'`"
+
+[[test.results]]
+error = "Could not cast into `int` using input `'x'`"
+
+[[test.results]]
+error = "Could not cast into `int` using input `'x'`"
+
+[[test.results]]
+value = '''
+"ProjectValue [ctx: Db] [expr: id]
+    TableScan [ctx: Db] [table: pl, direction: Forward, predicate: (a INSIDE 1..=1 OR s = 'z') AND s != 'x', pre_decode_filter: yes]
+"'''
 */
 
 DEFINE TABLE pc SCHEMALESS;
@@ -131,3 +164,14 @@ EXPLAIN UPDATE pk SET seen = true WHERE g = 'a' AND a = 1 AND <int>s = 1 RETURN 
 UPDATE pk SET seen = true WHERE g = 'a' AND a = 1 AND <int>s = 1 RETURN VALUE n;
 EXPLAIN UPDATE pk SET seen = true WHERE g = 'a' AND <int>s = 1 AND a = 1 RETURN VALUE n;
 UPDATE pk SET seen = true WHERE g = 'a' AND <int>s = 1 AND a = 1 RETURN VALUE n;
+
+DEFINE TABLE pu SCHEMALESS;
+CREATE pu:1 SET s = 'x' RETURN NONE;
+DEFINE FIELD bad ON pu COMPUTED <int>s;
+DEFINE TABLE pl SCHEMALESS;
+CREATE pl:1 SET link = pu:1, a = 2, s = '1' RETURN NONE;
+
+SELECT VALUE id FROM pl WHERE link.bad = 1 AND a = 1;
+SELECT VALUE id FROM pl WHERE link.bad = 1 AND a = 1 AND <int>s = 1;
+SELECT VALUE id FROM pl WHERE (link.bad = 1 AND a = 1) OR a = 3;
+EXPLAIN SELECT VALUE id FROM pl WHERE (a IN 1..=1 OR s = 'z') AND s != 'x';
